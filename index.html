@@ -38,9 +38,7 @@ header{
   display:flex;
   align-items:baseline;
   justify-content:space-between;
-  margin-bottom:1.25rem;
-  padding-bottom:0.75rem;
-  border-bottom:1px solid #e2e1dd;
+  margin-bottom:.9rem;
 }
 header h1{font-size:15px;font-weight:500;letter-spacing:0.01em;color:#1c1c1a}
 .status-dot{
@@ -217,6 +215,11 @@ header h1{font-size:15px;font-weight:500;letter-spacing:0.01em;color:#1c1c1a}
   padding:1px 4px;border-radius:3px;font-size:11px;
 }
 
+.tabs{display:flex;gap:4px;margin-bottom:1.25rem;border-bottom:1px solid #e2e1dd;overflow-x:auto}
+.tab{flex-shrink:0;padding:8px 14px;font-size:13px;font-family:inherit;color:#888;background:transparent;border:none;border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer;white-space:nowrap}
+.tab:hover{color:#1c1c1a}
+.tab.active{color:#1c1c1a;font-weight:500;border-bottom-color:#1c1c1a}
+  
 /* ===================== RESPONSIVE ===================== */
 @media(max-width:560px){
   .two-col{grid-template-columns:1fr}
@@ -239,9 +242,11 @@ header h1{font-size:15px;font-weight:500;letter-spacing:0.01em;color:#1c1c1a}
   </div>
 
   <header>
-    <h1>Sterile Cabin Scheduler</h1>
+    <h1>Lab Equipment Scheduler</h1>
     <span class="status-txt"><span class="status-dot" id="sdot"></span><span id="stxt">connecting…</span></span>
   </header>
+
+   <div class="tabs" id="tabs"></div>
 
   <div class="two-col">
     <div class="form-panel">
@@ -316,7 +321,15 @@ const LAB_NOTIFY_EMAIL = "";
 /* ================================================================
    APP (don't edit below unless you know what you're doing)
    ================================================================ */
-
+const EQUIPMENT = [
+  { id:'cabin', name:'Sterile cabin', col:'bookings' },
+  { id:'eq2',   name:'Techne Thermocycler',   col:'bookings_eq2' },
+  { id:'eq3',   name:'Blu-Ray Thermocycler',   col:'bookings_eq3' },
+  { id:'eq4',   name:'Electrophoresis Tank(s)',   col:'bookings_eq4' }
+];
+let COL = 'bookings', cur = 'cabin';
+function eqName(){ return EQUIPMENT.find(e=>e.id===cur).name; }
+  
 const HOURS = [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24];
 const DAYS  = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 let db, bks = {}, wo = 0, unsubscribe = null;
@@ -348,35 +361,7 @@ function initFirebase(){
     firebase.initializeApp(FIREBASE_CONFIG);
     db = firebase.firestore();
 
-    db.collection('bookings').get()
-      .then(snap => {
-        clearTimeout(timeout);
-        bks = {};
-        snap.forEach(doc => { bks[doc.id] = doc.data(); });
-        render();
-        setStatus('live');
-        unsubscribe = db.collection('bookings').onSnapshot(snap => {
-          bks = {};
-          snap.forEach(doc => { bks[doc.id] = doc.data(); });
-          render();
-        }, err => {
-          console.error('onSnapshot:', err);
-          setStatus('error', err.code==='permission-denied'
-            ? 'Firestore rules blocking — set allow read, write: if true'
-            : err.message);
-        });
-      })
-      .catch(err => {
-        clearTimeout(timeout);
-        console.error('Firestore get() failed:', err);
-        const msg = err.code==='permission-denied'
-          ? 'Permission denied — fix Firestore rules in Firebase Console'
-          : err.code==='unavailable'
-          ? 'Firebase unreachable — check internet or Firebase status'
-          : err.message;
-        setStatus('error', msg);
-        render();
-      });
+    listen(timeout);
 
   }catch(e){
     clearTimeout(timeout);
@@ -384,6 +369,24 @@ function initFirebase(){
     setStatus('error', e.message);
     render();
   }
+}
+
+function listen(timeout){
+  if(unsubscribe){ unsubscribe(); unsubscribe=null; }
+  bks = {}; render();
+  unsubscribe = db.collection(COL).onSnapshot(snap => {
+    clearTimeout(timeout);
+    bks = {};
+    snap.forEach(doc => { bks[doc.id] = doc.data(); });
+    setStatus('live');
+    updateSlots(); render();
+  }, err => {
+    clearTimeout(timeout);
+    console.error('onSnapshot:', err);
+    setStatus('error', err.code==='permission-denied'
+      ? 'Firestore rules blocking — set allow read, write: if true'
+      : err.message);
+  });
 }
 
 function initFallback(){
@@ -442,7 +445,7 @@ async function doBook(){
   const entry={name,email,date,hour:parseInt(hour),bookedAt:new Date().toISOString()};
 
   if(IS_CONFIGURED && db){
-    try{ await db.collection('bookings').doc(key).set(entry); }
+    try{ await db.collection(COL).doc(key).set(entry); }
     catch(e){ flash('Save failed: '+e.message,'err'); btn.disabled=false; btn.textContent='Book slot'; return; }
   } else {
     bks[key]=entry; saveLocal(); render();
@@ -461,7 +464,7 @@ async function doCancel(key){
   if(!bks[key]) return;
   const bk={...bks[key]};
   if(IS_CONFIGURED && db){
-    try{ await db.collection('bookings').doc(key).delete(); }
+    try{ await db.collection(COL).doc(key).delete(); }
     catch(e){ flash('Cancel failed: '+e.message,'err'); return; }
   } else {
     delete bks[key]; saveLocal(); render();
@@ -484,11 +487,11 @@ function sendEmail(type, bk){
       to_email:   to,
       to_name:    bk.name,
       subject:    isBook
-        ? `Sterile cabin booked — ${bk.date} ${bk.hour}:00`
-        : `Cabin booking cancelled — ${bk.date} ${bk.hour}:00`,
+        ? `${eqName()} booked — ${bk.date} ${bk.hour}:00`
+        : `${eqName()} booking cancelled — ${bk.date} ${bk.hour}:00`,
       message:    isBook
-        ? `Hi ${bk.name},\n\nYour sterile cabin booking is confirmed.\n\nDate: ${fmtFull(bk.date)}\nTime: ${bk.hour}:00 – ${bk.hour+1}:00\n\n— Lab Cabin Scheduler`
-        : `Hi ${bk.name},\n\nYour booking on ${fmtFull(bk.date)} at ${bk.hour}:00–${bk.hour+1}:00 has been cancelled.\n\n— Lab Cabin Scheduler`,
+        ? `Hi ${bk.name},\n\nYour ${eqName()} booking is confirmed.\n\nDate: ${fmtFull(bk.date)}\nTime: ${bk.hour}:00 – ${bk.hour+1}:00\n\n— Lab Cabin Scheduler`
+        : `Hi ${bk.name},\n\nYour ${eqName()} booking on ${fmtFull(bk.date)} at ${bk.hour}:00–${bk.hour+1}:00 has been cancelled.\n\n— Lab Cabin Scheduler`,
     }).catch(()=>{});
   });
 }
@@ -553,9 +556,25 @@ function renderWeek(){
 function pw(){ wo--; renderWeek(); }
 function nw(){ wo++; renderWeek(); }
 
+ function renderTabs(){
+  document.getElementById('tabs').innerHTML = EQUIPMENT.map(e =>
+    `<button class="tab${e.id===cur?' active':''}" onclick="switchTab('${e.id}')">${e.name}</button>`
+  ).join('');
+}
+function switchTab(id){
+  const e = EQUIPMENT.find(x => x.id===id); if(!e) return;
+  cur = id; COL = e.col;
+  history.replaceState(null,'','#'+id);
+  renderTabs();
+  if(IS_CONFIGURED && db) listen(); else { bks = {}; render(); }
+}
+  
 /* ---------- Init ---------- */
 document.getElementById('date').addEventListener('change', updateSlots);
 document.getElementById('date').min=toStr();
+
+const _e0 = EQUIPMENT.find(x => x.id===location.hash.slice(1)) || EQUIPMENT[0];
+cur = _e0.id; COL = _e0.col; renderTabs();
 
 initFirebase();
 renderWeek();

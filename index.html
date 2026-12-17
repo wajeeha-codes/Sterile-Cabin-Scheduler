@@ -325,7 +325,9 @@ const EQUIPMENT = [
   { id:'cabin', name:'Sterile Cabin', col:'bookings' },
   { id:'eq2',   name:'Techne Thermocycler',   col:'bookings_eq2' },
   { id:'eq3',   name:'Blue-Ray Thermocycler',   col:'bookings_eq3' },
-  { id:'eq4',   name:'Electrophoresis Tank(s)',   col:'bookings_eq4' }
+  { id:'eq4',   name:'Electrophoresis Tank A',   col:'bookings_eq4' },
+  { id:'eq5',   name:'Electrophoresis Tank B',   col:'bookings_eq5' },
+  { id:'eq6',   name:'Electroporation',   col:'bookings_eq6' }
 ];
 let COL = 'bookings', cur = 'cabin';
 function eqName(){ return EQUIPMENT.find(e=>e.id===cur).name; }
